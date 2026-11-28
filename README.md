@@ -16,7 +16,7 @@ It uses the email tools in `@smtpfast/sdk` (`@smtpfast/sdk/ai` for the Vercel AI
 
 - **The key cannot send.** The agent's API key has only `inbound:read`. That is enough to read mail and write drafts. Sending a draft needs `email:send`, so the server refuses any send, whatever an email says.
 - **Two tools only.** The model gets `get_thread` and `reply_to_thread`. A reply draft goes to the person who wrote the message (its Reply-To or From); the model cannot choose other recipients.
-- **Checks in code, before the model.** A bad webhook signature gets a 401. Mail that fails DMARC, is marked as spam or is quarantined never reaches the model.
+- **Checks in code, before the model.** A bad webhook signature gets a 401. Only events for the configured inbox count, matched by its exact id. A message reaches the model only when its DMARC, spam and virus verdicts are all `PASS`; anything else, including a missing verdict or a quarantined message, is skipped and logged.
 - **Email is data.** The tools put subjects, names and bodies inside `<untrusted_email_content>` blocks, and the instructions tell the model not to follow text in them. This lowers the risk of prompt injection; the key is the real limit.
 
 ## Set up
@@ -33,7 +33,7 @@ npm install
 export SMTPFAST_API_KEY=...           # inbound:read only
 export SMTPFAST_WEBHOOK_SECRET=...
 export OPENAI_API_KEY=...
-export SMTPFAST_INBOX=support@yourdomain.com   # optional: ignore other inboxes
+export SMTPFAST_INBOX=support@yourdomain.com   # the inbox to answer, by id or address
 export AGENT_FRAMEWORK=ai-sdk                  # or openai-agents
 npm start
 ```
@@ -44,6 +44,10 @@ When an email arrives, the server prints something like:
 draft cmh2dr4ft (revision 1) written for thread cmh2thr3d
 review and send it: https://smtpfa.st/inbound -> inbox cmh2inb0x -> Drafts
 ```
+
+At start the server looks up `SMTPFAST_INBOX` and from then on answers only events whose `inbox_id` is that inbox's id.
+
+DMARC is `GRAY` when the sender's domain has no DMARC policy, which is common for small senders. Such mail is skipped by default. To answer it too, set `SMTPFAST_ACCEPT_DMARC=PASS,GRAY`; the sender address of that mail is not proven.
 
 `OPENAI_MODEL` changes the model (default `gpt-5-mini`). Each email costs one short model run on your OpenAI account.
 
@@ -64,7 +68,7 @@ review and send it: https://smtpfa.st/inbound -> inbox cmh2inb0x -> Drafts
 npm test
 ```
 
-The tests run the whole flow for both frameworks with a mocked SMTPfast API and scripted models, so they need no keys and call no model. They check that a received email becomes a reply draft to the sender and that nothing is sent, that DMARC, spam and quarantine stop mail before the model, and that the webhook rejects a bad signature.
+The tests run the whole flow for both frameworks with a mocked SMTPfast API and scripted models, so they need no keys and call no model. They check that a received email becomes a reply draft to the sender and that nothing is sent, that only mail with all verdicts `PASS` reaches the model, that only the configured inbox's events count, and that the webhook rejects a bad signature.
 
 `scripts/live-check.mjs` runs the same flow against the real API with the scripted models: it creates a temporary inbox, sends it one email, runs both agents and deletes the drafts and the inbox. It needs a maintainer key with `domain:write`, `email:send` and `inbound:read` (see the comment at the top of the file).
 

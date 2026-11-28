@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 import { setTracingDisabled } from "@openai/agents";
-import { handleEvent, skipReason, verdictProblem } from "../src/handle.mjs";
+import { acceptDmarcFrom, handleEvent, skipReason, verdictProblem } from "../src/handle.mjs";
 import { webhookHandler } from "../src/webhook.mjs";
 import { runAgent as runAiSdk } from "../src/agents/ai-sdk.mjs";
 import { runAgent as runOpenAIAgents } from "../src/agents/openai-agents.mjs";
@@ -23,6 +23,7 @@ for (const [name, run, makeModel] of [
     const model = makeModel();
     const result = await handleEvent(event(), {
       client,
+      inboxId: INBOX,
       runAgent: (args) => run({ ...args, model }),
       log: (line) => lines.push(line),
     });
@@ -47,27 +48,71 @@ test("the model only gets get_thread and reply_to_thread", async () => {
   assert.deepEqual(model.doGenerateCalls[0].tools.map((t) => t.name).sort(), ["get_thread", "reply_to_thread"]);
 });
 
-test("mail that fails DMARC, is spam or quarantined never reaches the model", async () => {
+test("only mail with DMARC, spam and virus all PASS reaches the model", async () => {
+  const v = MESSAGE.verdicts;
   for (const message of [
-    { ...MESSAGE, verdicts: { ...MESSAGE.verdicts, dmarc: "FAIL" } },
-    { ...MESSAGE, verdicts: { ...MESSAGE.verdicts, spam: "FAIL" } },
+    { ...MESSAGE, verdicts: { ...v, dmarc: "FAIL" } },
+    { ...MESSAGE, verdicts: { ...v, dmarc: "GRAY" } },
+    { ...MESSAGE, verdicts: { ...v, dmarc: "PROCESSING_FAILED" } },
+    { ...MESSAGE, verdicts: { ...v, dmarc: null } },
+    { ...MESSAGE, verdicts: { spf: "PASS", dkim: "PASS" } },
+    { ...MESSAGE, verdicts: null },
+    { ...MESSAGE, verdicts: undefined },
+    { ...MESSAGE, verdicts: { ...v, spam: "FAIL" } },
+    { ...MESSAGE, verdicts: { ...v, spam: "GRAY" } },
+    { ...MESSAGE, verdicts: { ...v, virus: "PROCESSING_FAILED" } },
+    { ...MESSAGE, verdicts: { ...v, virus: 1 } },
     { ...MESSAGE, status: "quarantined" },
   ]) {
     const { client, calls } = mockSMTPfast({ message });
     let ran = false;
-    const result = await handleEvent(event(), { client, runAgent: async () => ((ran = true), {}), log: quiet });
-    assert.equal(result.status, "skipped");
+    const lines = [];
+    const result = await handleEvent(event(), { client, inboxId: INBOX, runAgent: async () => ((ran = true), {}), log: (l) => lines.push(l) });
+    assert.equal(result.status, "skipped", JSON.stringify(message.verdicts));
     assert.equal(ran, false);
     assert.ok(!calls.some((c) => c.method === "POST"));
+    assert.match(lines[0], /^skipped em_1: /);
   }
   assert.equal(verdictProblem(MESSAGE), null);
+  assert.equal(verdictProblem({ ...MESSAGE, verdicts: { ...v, dmarc: "pass", spam: "pass", virus: "pass" } }), null);
+});
+
+test("GRAY DMARC passes only when you opt in", () => {
+  const gray = { ...MESSAGE, verdicts: { ...MESSAGE.verdicts, dmarc: "GRAY" } };
+  assert.match(verdictProblem(gray), /DMARC is GRAY, not PASS/);
+  assert.equal(verdictProblem(gray, { acceptDmarc: acceptDmarcFrom("PASS, gray") }), null);
+  assert.deepEqual(acceptDmarcFrom(undefined), ["PASS"]);
+  assert.deepEqual(acceptDmarcFrom(" , "), ["PASS"]);
 });
 
 test("other events and other inboxes are skipped", () => {
-  assert.match(skipReason({ type: "email.received", data: {} }), /not an inbox.email.received/);
-  assert.match(skipReason(event({ inbox_id: "in_other", email: { to: ["x@else.dev"] } }), { inbox: INBOX }), /not for the inbox/);
-  assert.equal(skipReason(event(), { inbox: "support@yourdomain.com" }), null);
-  assert.match(skipReason(event({ email: { direction: "outbound" } })), /not a received message/);
+  assert.match(skipReason({ type: "email.received", data: {} }, { inboxId: INBOX }), /not an inbox.email.received/);
+  assert.match(skipReason(event({ email: { direction: "outbound" } }), { inboxId: INBOX }), /not a received message/);
+  assert.equal(skipReason(event(), { inboxId: INBOX }), null);
+  // Only the exact inbox id counts, not addresses or names the sender controls.
+  for (const data of [
+    { inbox_id: "in_other", email: { to: ["support@yourdomain.com"] } },
+    { inbox_id: "in_other", email: { to: ["support@yourdomain.com.evil.dev"] } },
+    { inbox_id: "in_other", email: { to: [`"${INBOX}" <x@evil.dev>`] } },
+    { inbox_id: `${INBOX}x` },
+    { inbox_id: INBOX.toUpperCase() },
+  ]) {
+    assert.match(skipReason(event(data), { inboxId: INBOX }), /not for the inbox/, JSON.stringify(data));
+  }
+  assert.throws(() => skipReason(event(), {}), /configured inbox id/);
+});
+
+test("the configured inbox is used for every call, not the event's", async () => {
+  const { client, calls } = mockSMTPfast();
+  let seen;
+  await handleEvent(event(), {
+    client,
+    inboxId: INBOX,
+    runAgent: async (args) => ((seen = args.inboxId), { draft: { draft_id: "dr_1", revision: 1, review_url: "https://smtpfa.st/inbound" } }),
+    log: quiet,
+  });
+  assert.equal(seen, INBOX);
+  assert.ok(calls.every((c) => c.path.startsWith(`/v1/inboxes/${INBOX}/`)));
 });
 
 test("the webhook endpoint checks the signature and answers 202", async () => {

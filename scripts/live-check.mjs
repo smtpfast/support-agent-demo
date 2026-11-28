@@ -64,7 +64,7 @@ try {
       const orig = model.getResponse.bind(model);
       model.getResponse = async (q) => { const r = await orig(q); return { ...r, output: r.output.map((o) => (o.type === "function_call" ? { ...o, arguments: patch(o.arguments) } : o)) }; };
     }
-    const result = await handleEvent(ev, { client, runAgent: (args) => run({ ...args, model }), log: (l) => log(`  [${name}] ${l}`) });
+    const result = await handleEvent(ev, { client, inboxId: inbox.id, runAgent: (args) => run({ ...args, model }), log: (l) => log(`  [${name}] ${l}`) });
     log(`${name}: ${result.status}`, result.draft ? `draft ${result.draft.draft_id} rev ${result.draft.revision} to ${JSON.stringify(result.draft.to)}` : result.error);
   }
   const drafts = await client.inboxes.drafts.list(inbox.id);
