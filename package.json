@@ -1,0 +1,21 @@
+{
+  "name": "support-agent-demo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A support email agent that writes reply drafts for a person to send, with the SMTPfast agent tools.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "4.0.125",
+    "@openai/agents": "0.22.0",
+    "@smtpfast/sdk": "file:vendor/smtpfast-sdk-0.2.0.tgz",
+    "ai": "7.0.184",
+    "zod": "4.6.7"
+  }
+}
