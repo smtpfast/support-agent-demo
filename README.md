@@ -51,6 +51,8 @@ DMARC is `GRAY` when the sender's domain has no DMARC policy, which is common fo
 
 `OPENAI_MODEL` changes the model (default `gpt-5-mini`). Each email costs one short model run on your OpenAI account.
 
+Both agents use the OpenAI Responses API. For another OpenAI-compatible host, set `OPENAI_BASE_URL` and use that host's key and model name, for example `OPENAI_BASE_URL=https://inference.do-ai.run/v1` and `OPENAI_MODEL=openai-gpt-5-mini` for DigitalOcean serverless inference. The AI SDK agent sends `store: false`, so the provider keeps no copy of the responses and each step is sent in full. Hosts with zero data retention, such as DigitalOcean, need this.
+
 ## Files
 
 | File | What it does |
