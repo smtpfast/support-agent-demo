@@ -48,6 +48,14 @@ test("the model only gets get_thread and reply_to_thread", async () => {
   assert.deepEqual(model.doGenerateCalls[0].tools.map((t) => t.name).sort(), ["get_thread", "reply_to_thread"]);
 });
 
+test("the AI SDK agent asks the provider not to store responses", async () => {
+  const { client } = mockSMTPfast();
+  const model = scriptedAiModel();
+  await runAiSdk({ client, inboxId: INBOX, threadId: "th_1", emailId: "em_1", model });
+  assert.ok(model.doGenerateCalls.length > 1);
+  for (const call of model.doGenerateCalls) assert.equal(call.providerOptions?.openai?.store, false);
+});
+
 test("only mail with DMARC, spam and virus all PASS reaches the model", async () => {
   const v = MESSAGE.verdicts;
   for (const message of [

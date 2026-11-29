@@ -51,6 +51,8 @@ DMARC is `GRAY` when the sender's domain has no DMARC policy, which is common fo
 
 `OPENAI_MODEL` changes the model (default `gpt-5-mini`). Each email costs one short model run on your OpenAI account.
 
+Both agents use the OpenAI Responses API. For another OpenAI-compatible host, set `OPENAI_BASE_URL` and use that host's key and model name, for example `OPENAI_BASE_URL=https://inference.do-ai.run/v1` and `OPENAI_MODEL=openai-gpt-5-mini` for DigitalOcean serverless inference. The AI SDK agent sends `store: false`, so the provider keeps no copy of the responses and each step is sent in full. Hosts with zero data retention, such as DigitalOcean, need this.
+
 ## Files
 
 | File | What it does |
@@ -71,7 +73,3 @@ npm test
 The tests run the whole flow for both frameworks with a mocked SMTPfast API and scripted models, so they need no keys and call no model. They check that a received email becomes a reply draft to the sender and that nothing is sent, that only mail with all verdicts `PASS` reaches the model, that only the configured inbox's events count, and that the webhook rejects a bad signature.
 
 `scripts/live-check.mjs` runs the same flow against the real API with the scripted models: it creates a temporary inbox, sends it one email, runs both agents and deletes the drafts and the inbox. It needs a maintainer key with `domain:write`, `email:send` and `inbound:read` (see the comment at the top of the file).
-
-## Note
-
-Until the agent tools are released on npm, `@smtpfast/sdk` is installed from `vendor/smtpfast-sdk-0.2.0.tgz`, a build of the SDK's agent tools branch.
