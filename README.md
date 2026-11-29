@@ -73,7 +73,3 @@ npm test
 The tests run the whole flow for both frameworks with a mocked SMTPfast API and scripted models, so they need no keys and call no model. They check that a received email becomes a reply draft to the sender and that nothing is sent, that only mail with all verdicts `PASS` reaches the model, that only the configured inbox's events count, and that the webhook rejects a bad signature.
 
 `scripts/live-check.mjs` runs the same flow against the real API with the scripted models: it creates a temporary inbox, sends it one email, runs both agents and deletes the drafts and the inbox. It needs a maintainer key with `domain:write`, `email:send` and `inbound:read` (see the comment at the top of the file).
-
-## Note
-
-Until the agent tools are released on npm, `@smtpfast/sdk` is installed from `vendor/smtpfast-sdk-0.2.0.tgz`, a build of the SDK's agent tools branch.
